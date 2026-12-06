@@ -563,9 +563,6 @@ async def lab_handoff_bundle(
     }
 
 
-def _dump_response(response) -> str:
-    return json.dumps(response.model_dump(mode="json", exclude_none=True))
-
 _EMPTY_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
 
 SOURCES_UNSUPPORTED = (
