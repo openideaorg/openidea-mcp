@@ -32,9 +32,11 @@ The MCP server name advertised to clients is **`openidea-search`**.
 
 ## Tools
 
-Eight tools are registered. Six are **presets** mapping to a single
+Thirteen tools are registered. Six are **presets** mapping to a single
 `ResourceType`; `search_all` searches across types; `list_sources` lists the
-providers the server can search.
+providers the server can search; `get_resource` and `format_citation` are
+single-record hooks; `resolve_paper`, `graph_neighbours`, and `lab_handoff` are
+the research/Lab hooks (client-side over the same HTTP endpoints).
 
 | Tool | Resource type | Example providers (server-side) |
 |---|---|---|
@@ -218,6 +220,197 @@ On older servers (404) the tool succeeds with
 
 ---
 
+### `get_resource`
+
+**Purpose.** Fetch the canonical record for one id — the tool-based
+paper/search hook for inspecting a hit in full. Some clients handle tools more
+reliably than resource reads; this returns the same data as `read_resource`.
+
+**Input schema:**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": { "type": "string", "description": "Resource id or openidea:// URI." }
+  },
+  "required": ["ref"]
+}
+```
+
+`ref` accepts a bare id (`openalex:W2741809807`) or a full URI
+(`openidea://openalex:W2741809807`); surrounding whitespace is stripped.
+
+**Example request:**
+
+```json
+{ "name": "get_resource", "arguments": { "ref": "openalex:W2741809807" } }
+```
+
+**Example response** (single `TextContent` block; `text` is the `Resource`
+JSON, `null` fields omitted) — same shape as the resource-read example below.
+
+**Error cases.**
+
+| Condition | Result |
+|---|---|
+| `ref` missing/empty | `ValueError("`ref` is required …")` |
+| Upstream 404 | `ValueError("No resource found for …")` |
+| Upstream 401 | `OpenIdeaAuthError` |
+
+### `format_citation`
+
+**Purpose.** Fetch a record and format it as a citation in one step — the
+paper-writing hook for drafts and lab notes.
+
+**Input schema:**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": { "type": "string", "description": "Resource id or openidea:// URI." },
+    "style": { "type": "string", "enum": ["markdown", "apa", "bibtex"], "default": "markdown" }
+  },
+  "required": ["ref"]
+}
+```
+
+**Example request:**
+
+```json
+{ "name": "format_citation", "arguments": { "ref": "openalex:W2741809807", "style": "bibtex" } }
+```
+
+**Example responses** (plain text, not JSON):
+
+- `markdown`: `**Attention Is All You Need** — Ashish Vaswani, Noam Shazeer (2017). [openalex](https://openalex.org/W2741809807)`
+- `apa`: `Ashish Vaswani, Noam Shazeer (2017). Attention Is All You Need. openalex. https://openalex.org/W2741809807`
+- `bibtex`: a `@misc{openalex_W2741809807, …}` entry with `title`/`author`/`year`/`url`/`note`.
+
+Missing authors render as `n.a.`, missing years as `n.d.`; unknown styles raise
+`ValueError`. Not-found/401 behavior matches `get_resource`.
+
+---
+
+### `resolve_paper`
+
+**Purpose.** Research hook: turn whatever identifier the researcher has (DOI,
+arXiv id, OpenAlex id, paper title, `openidea://` URI) into the canonical paper
+record. Tries direct id fetches in `candidate_ids_for_ref` order, then falls
+back to a `paper`-type search.
+
+**Input schema:**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": { "type": "string", "description": "DOI, arXiv id, OpenAlex id, title, or openidea:// URI." },
+    "limit": { "type": "integer", "default": 5, "minimum": 1, "maximum": 20 }
+  },
+  "required": ["ref"]
+}
+```
+
+**Behavior.**
+
+- `method: "direct"` → `resolved` came from a direct fetch; `candidateIds`
+  holds the winning id.
+- `method: "search"` → `resolved` is the top search hit; remaining hits are in
+  `candidates`.
+- No hit anywhere → `ValueError("No paper found for …")`.
+
+**Example request:**
+
+```json
+{ "name": "resolve_paper", "arguments": { "ref": "10.1234/abc" } }
+{ "name": "resolve_paper", "arguments": { "ref": "Attention Is All You Need" } }
+```
+
+### `graph_neighbours`
+
+**Purpose.** Graph hook: 1-hop neighbourhood for a seed paper. Prefers explicit
+links in `seed.meta` (`references` / `cited_by` / `related` / `neighbours`);
+when the backend ships no graph links, falls back to title/author paper-search
+expansion (merged, seed excluded). `depth=2` is accepted for forward-compat and
+noted in the payload — expansion today is 1-hop.
+
+**Input schema:**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": { "type": "string", "description": "Seed paper id or openidea:// URI." },
+    "limit": { "type": "integer", "default": 10, "minimum": 1, "maximum": 50 },
+    "depth": { "type": "integer", "default": 1, "minimum": 1, "maximum": 2 }
+  },
+  "required": ["ref"]
+}
+```
+
+**Example request:**
+
+```json
+{ "name": "graph_neighbours", "arguments": { "ref": "openalex:W2741809807", "limit": 10 } }
+```
+
+**Example response** (JSON text):
+
+```json
+{
+  "seed": { "id": "openalex:W2741809807", "type": "paper", "title": "…", "source": "openalex", "url": "https://…" },
+  "neighbours": [{ "id": "openalex:W9", "type": "paper", "title": "…", "source": "openalex", "url": "https://…" }],
+  "strategy": "meta | search",
+  "depth": 1
+}
+```
+
+Missing seed → `ValueError("No resource found for …")`; bad depth →
+`ValueError("`depth` must be 1 or 2 …")`.
+
+### `lab_handoff`
+
+**Purpose.** Lab hook: bundle resolved papers + citations + notes into one
+payload Muse can paste into a Lab project brief. Muse-first — the payload
+carries `"suggestedModel": "muse-spark-1.3-contributor"`.
+
+**Input schema:**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "topic": { "type": "string", "description": "Lab project topic / research question." },
+    "refs": { "type": "array", "items": {"type": "string"}, "description": "Paper ids or openidea:// URIs." },
+    "notes": { "type": "string", "description": "Researcher context (hypothesis, constraints, next steps)." },
+    "style": { "type": "string", "enum": ["markdown", "apa", "bibtex"], "default": "markdown" }
+  },
+  "required": ["topic", "refs"]
+}
+```
+
+**Behavior.** Fetches all refs concurrently (order-preserving dedupe);
+unresolvable ids are listed in `missing` rather than failing the bundle.
+Returns `{topic, suggestedModel, markdown, citations[], resolved[], missing[]}`.
+
+**Example request:**
+
+```json
+{
+  "name": "lab_handoff",
+  "arguments": {
+    "topic": "Diffusion MRI tractography",
+    "refs": ["openalex:W2741809807"],
+    "notes": "Focus on open datasets + runnable code.",
+    "style": "markdown"
+  }
+}
+```
+
+---
+
 ## Resources
 
 ### URI format
@@ -384,6 +577,15 @@ are preserved on parse and round-tripped on output.
 | Error | Where | Meaning |
 |---|---|---|
 | `ValueError("`query` is required.")` | tool call | `query` empty/missing. |
+| `ValueError("`limit` must be an integer 1..100 …")` | tool call | Non-numeric `limit`. (Out-of-range ints are clamped.) |
+| `ValueError("`page` must be a positive integer …")` | tool call | Bad `page`. |
+| `ValueError("No valid resource types …")` | `search_all` | `types` filter has no valid entries. |
+| `ValueError("No paper found for …")` | `resolve_paper` | DOI/title matched nothing. |
+| `ValueError("`depth` must be 1 or 2 …")` | `graph_neighbours` | Bad depth. |
+| `ValueError("`topic` is required …")` | `lab_handoff` | Missing topic. |
+| `ValueError("`refs` must list …")` | `lab_handoff` | Empty/non-list refs. |
+| `ValueError("`ref` is required …")` | `get_resource` / `format_citation` | `ref` empty/missing. |
+| `ValueError("Unknown citation style …")` | `format_citation` | `style` not markdown/apa/bibtex. |
 | `ValueError("Unknown tool: …")` | tool call | Tool name not registered. |
 | `ValueError("URI must start with 'openidea://' …")` | resource read | Bad scheme. |
 | `ValueError("No resource found for …")` | resource read | Upstream 404. |

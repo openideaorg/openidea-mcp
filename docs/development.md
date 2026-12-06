@@ -37,7 +37,8 @@ OpenIdeaMcp-/
 │   ├── claude-code.md
 │   ├── mcp-inspector.md
 │   ├── troubleshooting.md
-│   └── development.md
+│   ├── development.md
+│   └── research.md                   # lab workflows (sweeps, citations)
 ├── src/
 │   └── mcp_openidea_search/
 │       ├── __init__.py                 # Package version (0.1.0)
@@ -192,8 +193,13 @@ Builds the MCP server. Key points:
   `paging.collect_many` (several types); it also serves `list_sources`.
 - Tool descriptions (`_USAGE`) tell the model about `max_results`, auto paging
   and `sources`; keep them in step with behavior.
+- Research helpers (`strip_resource_ref`, `format_citation`, `merge_resources`,
+  `candidate_ids_for_ref`, `resolve_paper_ref`, `neighbourhood_for`,
+  `lab_handoff_bundle`) are pure or client-injected module-level functions so
+  `tests/test_server.py` can cover them without MCP transport.
 - `_read_resource` enforces the `openidea://` prefix (`URI_PREFIX`) and maps a
-  missing resource to a `ValueError`.
+  missing resource to a `ValueError`. The `get_resource` tool is the same fetch
+  via tool-call instead of resource-read.
 
 To add a new tool: register it in `_list_tools` with an input schema, and handle
 its name in `_call_tool`.

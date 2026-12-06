@@ -14,6 +14,7 @@ side. This repo is fully standalone — no dependency on the Open Idea codebase.
 
 | Doc | Contents |
 |---|---|
+| [docs/research.md](docs/research.md) | Lab workflows: literature sweeps, record inspection, citations. |
 | [docs/setup.md](docs/setup.md) | Install, configure, and run the server. |
 | [docs/architecture.md](docs/architecture.md) | Components, flows, and a Mermaid diagram. |
 | [docs/api-reference.md](docs/api-reference.md) | Every tool, resource, and data model. |
@@ -208,6 +209,14 @@ npx @modelcontextprotocol/inspector http://localhost:8000/sse
 | `search_videos` | Search for educational videos (YouTube). |
 | `search_all` | Search across all providers. Optional `types: string[]`; several types run in parallel and merge by relevance. |
 | `list_sources` | List the providers and source packs the server offers (newer servers). |
+| `get_resource` | Fetch one canonical record by id or `openidea://` URI. |
+| `format_citation` | Fetch a record and format it as a citation (`markdown`, `apa`, `bibtex`). |
+| `resolve_paper` | Resolve a DOI, arXiv id, OpenAlex id, title, or URI to the canonical paper record. |
+| `graph_neighbours` | 1-hop graph neighbourhood for a seed paper (meta links, else title/author expansion). |
+| `lab_handoff` | Assemble a Lab project handoff bundle (resolved papers + citations + Muse model hint). |
+
+> **Muse-first:** Lab handoffs carry `"suggestedModel": "muse-spark-1.3-contributor"`.
+> Research workflows are in [docs/research.md](docs/research.md).
 
 Search tools take `query` plus:
 
